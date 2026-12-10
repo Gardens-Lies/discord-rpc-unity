@@ -38,7 +38,9 @@ namespace Lachee.IO
         /// <summary>
         /// Checks if the current pipe is connected and running.
         /// </summary>
-        public bool IsConnected { get { return Native.IsConnected(ptr); } }
+        public bool IsConnected { get { return HasNativeClient && Native.IsConnected(ptr); } }
+
+        private bool HasNativeClient { get { return !_isDisposed && ptr != IntPtr.Zero; } }
 
         /// <summary>
         /// The pipe name for this client.
@@ -53,11 +55,10 @@ namespace Lachee.IO
         /// <param name="pipeName">The name of the pipe that will be connected too.</param>
         public NamedPipeClientStream(string server, string pipeName)
         {
-            ptr = Native.CreateClient();
             PipeName = FormatPipe(server, pipeName);
-            Console.WriteLine("Created new NamedPipeClientStream '{0}' => '{1}'", pipeName, PipeName);
+            ptr = Native.CreateClient();
         }
-        
+
         ~NamedPipeClientStream()
         {
             Dispose(false);
@@ -66,12 +67,14 @@ namespace Lachee.IO
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (!_isDisposed)
-            {
-                Disconnect();
-                Native.DestroyClient(ptr);
-                _isDisposed = true;
-            }
+            if (!HasNativeClient) return;
+
+            // The finalizer may run after a failed construction (missing native library):
+            // the guard above keeps it from calling into the library again.
+            Disconnect();
+            Native.DestroyClient(ptr);
+            ptr = IntPtr.Zero;
+            _isDisposed = true;
         }
 
         private static string FormatPipe(string server, string pipeName)
@@ -98,9 +101,10 @@ namespace Lachee.IO
         /// <param name="name">The name of the pipe</param>
         public void Connect()
         {
+            if (!HasNativeClient) throw new ObjectDisposedException("NamedPipeClientStream");
+
             int code = Native.Open(ptr, PipeName);
             if (!IsConnected)  throw new NamedPipeOpenException(code);
-            
         }
 
         /// <summary>
@@ -108,7 +112,7 @@ namespace Lachee.IO
         /// </summary>
         public void Disconnect()
         {
-            Native.Close(ptr);
+            if (HasNativeClient) Native.Close(ptr);
         }
         #endregion
 
@@ -241,7 +245,11 @@ namespace Lachee.IO
 
             #region State Control
 
+            // The native side returns a C++ bool (1 byte). Without I1, the marshaller reads a 4-byte
+            // Win32 BOOL: MSVC clears only AL for "false", so garbage in the upper bytes made a
+            // closed pipe look connected (issue #17: endless reconnection loop and log spam).
             [DllImport(LIBRARY_NAME, EntryPoint = "isConnected", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)]
+            [return: MarshalAs(UnmanagedType.I1)]
             public static extern bool IsConnected([MarshalAs(UnmanagedType.SysInt)] IntPtr client);
 
             [DllImport(LIBRARY_NAME, EntryPoint = "open", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.Cdecl)]

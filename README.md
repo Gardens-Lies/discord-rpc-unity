@@ -2,7 +2,7 @@
 <table frame="void">
     <tr>
       <td width="200px">
-        <img src="https://raw.githubusercontent.com/Lachee/discord-rpc-unity/master/Resources/logo.png" align="center" width="100%" />
+        <img src="https://raw.githubusercontent.com/Gardens-Lies/discord-rpc-unity/master/Editor/Icons/logo.png" align="center" width="100%" />
       </td>
       <td>
         <h1>Discord RPC Unity</h1>
@@ -17,6 +17,12 @@
       </td>
     </tr>
 </table>
+
+> **Garden's Lies fork** of [Lachee/discord-rpc-unity](https://github.com/Lachee/discord-rpc-unity), same API as 1.1.1.
+> It fixes the log spam while Discord is closed ([#17](https://github.com/Lachee/discord-rpc-unity/issues/17)),
+> the `HideFlags.DontSave` build error ([#13](https://github.com/Lachee/discord-rpc-unity/issues/13)),
+> and ships DiscordRPC 1.6.2. See the [CHANGELOG](CHANGELOG.md).
+> Install it with the git URL `https://github.com/Gardens-Lies/discord-rpc-unity.git`.
 
 # Usage
 Add the package to your project and look at the sample code. For more documentation about the RPC, check the 
@@ -57,8 +63,12 @@ Go old school and download the Unity Package and import it into your project.
 
 # Logging
 
-By default, the DiscordManager will log to the Unity Console while in the Editor.
-To enable logging in builds, create a [Development Build](https://docs.unity3d.com/Manual/BuildSettings.html) and a new discordrpc.log file will be generated with your app when it runs. 
+The `logLevel` of the DiscordManager filters both the IPC logs and its own `[DRP]` messages (`None` disables them).
+In the Editor, the logs go to the Unity Console. In builds, they go to `logFile` (relative to the working directory),
+or to the Unity log (Player.log) when `logFile` is empty.
+
+While Discord is closed, the client retries with an increasing delay (up to a minute). The failure is logged once,
+then only counted ("repeated 10 more times", 100, 1000...).
 
 # Licensing
 

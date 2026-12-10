@@ -8,30 +8,33 @@ namespace Lachee.Discord.Control
     /// </summary>
     public sealed class UnityLogger : DiscordRPC.Logging.ILogger
     {
+        private const string PREFIX = "<IPC> ";
+        private const string TRACE_PREFIX = "<IPC TRACE> ";
+
         public LogLevel Level { get; set; }
 
         public void Trace(string message, params object[] args)
         {
             if (Level > LogLevel.Trace) return;
-            Debug.Log("<IPC TRACE> " + (args.Length > 0 ? string.Format(message, args) : message));
+            Debug.Log(TRACE_PREFIX + LogFormatter.Format(message, args));
         }
 
         public void Info(string message, params object[] args)
         {
             if (Level > LogLevel.Info) return;
-            Debug.Log("<IPC> " + (args.Length > 0 ? string.Format(message, args) : message));
+            Debug.Log(PREFIX + LogFormatter.Format(message, args));
         }
 
         public void Warning(string message, params object[] args)
         {
             if (Level > LogLevel.Warning) return;
-            Debug.LogWarning("<IPC> " + (args.Length > 0 ? string.Format(message, args) : message));
+            Debug.LogWarning(PREFIX + LogFormatter.Format(message, args));
         }
 
         public void Error(string message, params object[] args)
         {
             if (Level > LogLevel.Error) return;
-            Debug.LogError("<IPC> " + (args.Length > 0 ? string.Format(message, args) : message));
+            Debug.LogError(PREFIX + LogFormatter.Format(message, args));
         }
     }
 }

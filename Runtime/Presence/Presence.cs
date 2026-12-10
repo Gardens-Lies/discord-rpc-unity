@@ -95,7 +95,7 @@ namespace Lachee.Discord
 					{
 						image = presence.Assets.SmallImageKey,
 						tooltip = presence.Assets.SmallImageText,
-						snowflake = presence.Assets.SmallImageID.GetValueOrDefault(0)
+						snowflake = ParseSnowflake(presence.Assets.SmallImageID)
 					};
 
 
@@ -103,7 +103,7 @@ namespace Lachee.Discord
 					{
 						image = presence.Assets.LargeImageKey,
 						tooltip = presence.Assets.LargeImageText,
-						snowflake = presence.Assets.LargeImageID.GetValueOrDefault(0)
+						snowflake = ParseSnowflake(presence.Assets.LargeImageID)
 					};
 				}
 				else
@@ -169,29 +169,31 @@ namespace Lachee.Discord
 			presence.State = this.state;
 			presence.Details = this.details;
 
-			presence.Party = !this.party.IsEmpty() ? this.party.ToRichParty() : null;
+			presence.Party = this.party != null && !this.party.IsEmpty() ? this.party.ToRichParty() : null;
 			presence.Secrets = !this.secrets.IsEmpty() ? this.secrets.ToRichSecrets() : null;
 
 			if ((smallAsset != null && !smallAsset.IsEmpty()) || (largeAsset != null && !largeAsset.IsEmpty()))
 			{
 				presence.Assets = new DiscordRPC.Assets()
 				{
-					SmallImageKey = smallAsset.image,
-					SmallImageText = smallAsset.tooltip,
+					SmallImageKey = smallAsset != null ? smallAsset.image : null,
+					SmallImageText = smallAsset != null ? smallAsset.tooltip : null,
 
-					LargeImageKey = largeAsset.image,
-					LargeImageText = largeAsset.tooltip
+					LargeImageKey = largeAsset != null ? largeAsset.image : null,
+					LargeImageText = largeAsset != null ? largeAsset.tooltip : null
 				};
 			}
 
-			if (startTime.IsValid() || endTime.IsValid())
+			bool hasStart = startTime != null && startTime.IsValid();
+			bool hasEnd = endTime != null && endTime.IsValid();
+			if (hasStart || hasEnd)
 			{
 				presence.Timestamps = new DiscordRPC.Timestamps();
-				if (startTime.IsValid()) presence.Timestamps.Start = startTime.GetDateTime();
-				if (endTime.IsValid()) presence.Timestamps.End = endTime.GetDateTime();
+				if (hasStart) presence.Timestamps.Start = startTime.GetDateTime();
+				if (hasEnd) presence.Timestamps.End = endTime.GetDateTime();
 			}
 
-			if (buttons.Length > 0)
+			if (buttons != null && buttons.Length > 0)
 			{
 				presence.Buttons = new DiscordRPC.Button[buttons.Length];
 
@@ -206,6 +208,16 @@ namespace Lachee.Discord
 			}
 
 			return presence;
+		}
+
+		/// <summary>
+		/// Since DiscordRPC 1.6, image IDs are strings: a snowflake, or "mp:external/..." for an
+		/// external image, which has no snowflake (0).
+		/// </summary>
+		internal static ulong ParseSnowflake(string imageId)
+		{
+			ulong snowflake;
+			return ulong.TryParse(imageId, out snowflake) ? snowflake : 0;
 		}
 
 		public static explicit operator DiscordRPC.RichPresence(Presence presence)

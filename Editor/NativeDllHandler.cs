@@ -18,6 +18,9 @@ namespace Lachee.Discord.Editor
 
 		static DiscordNativeInstall()
 		{
+			// The .NET 3.5 scripting runtime, and its 2.0 Subset profile, are gone since Unity 2019.2:
+			// the check would only raise obsolete API warnings.
+#if !UNITY_2019_2_OR_NEWER
 			if (PlayerSettings.GetApiCompatibilityLevel(BuildTargetGroup.Standalone) == ApiCompatibilityLevel.NET_2_0_Subset)
 			{
 				var result = EditorUtility.DisplayDialog("Incompatible API Level", "You are currently using the .NET 2.0 Subset in this project. Discord RPC is incompatible with this version and requires the full version.\r\n\r\n" +
@@ -34,6 +37,7 @@ namespace Lachee.Discord.Editor
 					Debug.LogError("Discord RPC is unable to work in a .NET 2.0 SUBSET enviroment. Builds may not work and may hardcrash if not fixed. Please manually fix by changing player settings.");
 				}
 			}
+#endif
 
 #if !UNITY_2019_1_OR_NEWER
 			FixLinkerSettings();

@@ -3,6 +3,7 @@ using Lachee.Discord.Events;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Events;
+using LogLevel = DiscordRPC.Logging.LogLevel;
 
 namespace Lachee.Discord
 {
@@ -51,7 +52,7 @@ namespace Lachee.Discord
 
 		[Tooltip("Logging level of the Discord IPC connection.")]
 		public DiscordRPC.Logging.LogLevel logLevel = DiscordRPC.Logging.LogLevel.Warning;
-		[Tooltip("The file to write the logs too in a build. If empty, then the console logger will be used.")]
+		[Tooltip("The file to write the logs too in a build. If empty, then the console logger will be used (Player.log).")]
 		public string logFile = "discord.log";
 
 		[Tooltip("Registers a custom URI scheme for your game. This is required for the Join / Specate features to work.")]
@@ -123,6 +124,9 @@ namespace Lachee.Discord
 
 		public bool isInitialized { get { return _client != null && _client.IsInitialized; } }
 
+		// READY messages received by the current client: from the second one, it reconnected.
+		private int _readyCount;
+
 #region Unity Events
 
 		private void OnDisable() { Deinitialize(); }    //Try to dispose the client when we are disabled
@@ -144,19 +148,19 @@ namespace Lachee.Discord
 		//Try to initialize the client when we start. This is useful for moments where we are spawned in
 		private void Start()
 		{
-			if (!isInitialized)
+			if (isInitialized) return;
+			if (_client != null)
 			{
-				if (_client != null)
-				{
-					Debug.LogWarning("Client already exists! Disposing Early.");
-					Deinitialize();
-				}
-
-				Initialize();
+				Log(LogLevel.Warning, "Client already exists! Disposing Early.");
+				Deinitialize();
 			}
+
+			Initialize();
 		}
 
-		private void FixedUpdate()
+		// Update rather than FixedUpdate: FixedUpdate stops while Time.timeScale is 0 (pause menus),
+		// so the messages received meanwhile piled up until the client dropped some.
+		private void Update()
 		{
 			if (client == null) return;
 
@@ -173,7 +177,7 @@ namespace Lachee.Discord
 		[UnityEditor.MenuItem("GameObject/Discord Manager", priority = 10)]
 		private static void CreateNewManager()
 		{
-			var prev = FindObjectOfType<DiscordManager>();
+			var prev = FindExistingManager();
 			if (prev == null)
 			{
 				var go = new GameObject("Discord Manager");
@@ -186,25 +190,35 @@ namespace Lachee.Discord
 
 			UnityEditor.Selection.activeObject = prev;
 		}
+
+		private static DiscordManager FindExistingManager()
+		{
+#if UNITY_2023_1_OR_NEWER
+			return FindFirstObjectByType<DiscordManager>();
+#else
+			return FindObjectOfType<DiscordManager>();
+#endif
+		}
 #endif
 
 #endregion
 
-		private void SetupSingleton()
-        {
+		/// <returns>False if another manager is the current one or a client already exists.</returns>
+		private bool SetupSingleton()
+		{
 			//This has a instance already that isn't us
 			if (_instance != null && _instance != this)
 			{
-				Debug.LogWarning("[DAPI] Multiple DiscordManagers exist already. Destroying self.", _instance);
+				Log(LogLevel.Warning, "[DAPI] Multiple DiscordManagers exist already. Destroying self.", _instance);
 				Destroy(this);
-				return;
+				return false;
 			}
 
 			//Make sure the client doesnt already exit
 			if (_client != null)
 			{
-				Debug.LogError("[DAPI] Cannot initialize a new client when one is already initialized.");
-				return;
+				Log(LogLevel.Error, "[DAPI] Cannot initialize a new client when one is already initialized.");
+				return false;
 			}
 
 			//Assign the instance
@@ -212,6 +226,8 @@ namespace Lachee.Discord
 
 			if (Application.isPlaying)
 				DontDestroyOnLoad(this);
+
+			return true;
 		}
 
 		/// <summary>
@@ -224,82 +240,18 @@ namespace Lachee.Discord
 
 			if (!active) return;                //Are we allowed to be active?
 			if (!Application.isPlaying) return; //We are not allowed to initialize while in the editor.
+			if (!SetupSingleton()) return;      //Another manager owns the client.
 
-			SetupSingleton();
-
-			//Prepare the logger
-			DiscordRPC.Logging.ILogger logger = null;
-
-			//Update the logger to the unity logger
-			if (Application.isEditor)
-			{
-				logger = new Control.UnityLogger() { Level = logLevel };
-			} 
-			else
-            {
-				logger = new DiscordRPC.Logging.FileLogger(logFile) { Level = logLevel };
-            }
-
-			//We are starting the client. Below is a break down of the parameters.
-			Debug.Log("[DRP] Starting Discord Rich Presence");
-			_client = new DiscordRPC.DiscordRpcClient(
-				applicationID,                                  //The Discord Application ID            
-				pipe: (int)targetPipe,                          //The target pipe to connect too
-				logger: logger,                                 //The logger,
-				autoEvents: false,                              //WE will manually invoke events
-				client: new Control.UnityNamedPipe()   //The client for the pipe to use. Unity MUST use a NativeNamedPipeClient since its managed client is broken.
-			);
+			Log(LogLevel.Info, "[DRP] Starting Discord Rich Presence");
+			_readyCount = 0;
+			_client = CreateClient();
 
 			if (registerUriScheme)
 				client.RegisterUriScheme(steamID);
 
-			//Subscribe to some initial events
-#region Event Registration
-			client.OnError += (s, args) => Debug.LogError("[DRP] Error Occured within the Discord IPC: (" + args.Code + ") " + args.Message);
-			client.OnJoinRequested += (s, args) => Debug.Log("[DRP] Join Requested");
-
-			client.OnReady += (s, args) =>
-			{
-				//We have connected to the Discord IPC. We should send our rich presence just incase it lost it.
-				Debug.Log("[DRP] Connection established and received READY from Discord IPC. Sending our previous Rich Presence and Subscription.");
-
-				//Set the user and cache their avatars
-				_currentUser = args.User;
-				_currentUser.GetAvatar(DiscordAvatarSize.x128);
-			};
-			client.OnPresenceUpdate += (s, args) =>
-			{
-				Debug.Log("[DRP] Our Rich Presence has been updated. Applied changes to local store.");
-				Debug.Log(args.Presence.State);
-				_currentPresence = (Presence)args.Presence;
-			};
-			client.OnSubscribe += (s, a) =>
-			{
-				Debug.Log("[DRP] New Subscription. Updating local store.");
-				_currentSubscription = client.Subscription.ToUnity();
-			};
-			client.OnUnsubscribe += (s, a) =>
-			{
-				Debug.Log("[DRP] Removed Subscription. Updating local store.");
-				_currentSubscription = client.Subscription.ToUnity();
-			};
-
-			//Register the unity events
-			client.OnReady += (s, args) => OnReady?.Invoke(new ReadyEvent(args));
-			client.OnClose += (s, args) => OnClose?.Invoke(args);
-			client.OnError += (s, args) => OnError?.Invoke(args);
-
-			client.OnPresenceUpdate += (s, args) => OnPresence?.Invoke(new PresenceEvent(args));
-			client.OnSubscribe += (s, args) => OnSubscribe?.Invoke(args);
-			client.OnUnsubscribe += (s, args) => OnUnsubscribe?.Invoke(args);
-
-			client.OnJoin += (s, args) => OnJoin?.Invoke(args);
-			client.OnSpectate += (s, args) => OnSpectate?.Invoke(args);
-			client.OnJoinRequested += (s, args) => OnJoinRequest?.Invoke(new JoinRequestEvent(args));
-
-			client.OnConnectionEstablished += (s, args) => OnConnectionEstablished.Invoke(args);
-			client.OnConnectionFailed += (s, args) => OnConnectionFailed.Invoke(args);
-#endregion
+			//Internal state first, so the Unity events see it up to date.
+			RegisterClientEvents();
+			RegisterUnityEvents();
 
 			//Set initial presence and sub. (This will enqueue it)
 			SetSubscription(_currentSubscription);
@@ -307,10 +259,97 @@ namespace Lachee.Discord
 
 			//Start the client
 			_client.Initialize();
-			Debug.Log("[DRP] Discord Rich Presence intialized and connecting...");
+			Log(LogLevel.Info, "[DRP] Discord Rich Presence intialized and connecting...");
 
 #endif
 		}
+
+#if (UNITY_WSA || UNITY_WSA_10_0 || UNITY_STANDALONE) && !DISABLE_DISCORD
+		private DiscordRPC.DiscordRpcClient CreateClient()
+		{
+			//We are starting the client. Below is a break down of the parameters.
+			return new DiscordRPC.DiscordRpcClient(
+				applicationID,                  //The Discord Application ID
+				pipe: (int)targetPipe,          //The target pipe to connect too
+				logger: CreateIpcLogger(),      //The logger,
+				autoEvents: false,              //WE will manually invoke events
+				client: new Control.UnityNamedPipe()   //The client for the pipe to use. Unity MUST use a NativeNamedPipeClient since its managed client is broken.
+			);
+		}
+
+		private DiscordRPC.Logging.ILogger CreateIpcLogger()
+		{
+			//In the editor, or without a log file, the IPC logs go to the Unity console (Player.log).
+			DiscordRPC.Logging.ILogger output = Application.isEditor || string.IsNullOrEmpty(logFile)
+				? (DiscordRPC.Logging.ILogger)new Control.UnityLogger()
+				: new DiscordRPC.Logging.FileLogger(logFile);
+
+			output.Level = logLevel;
+
+			//Collapses the failure logged at each reconnection attempt while Discord is closed.
+			return new Control.RepeatFilterLogger(output);
+		}
+
+		private void RegisterClientEvents()
+		{
+			_client.OnError += (s, args) => Log(LogLevel.Error,
+				"[DRP] Error Occured within the Discord IPC: (" + args.Code + ") " + args.Message);
+			_client.OnJoinRequested += (s, args) => Log(LogLevel.Info, "[DRP] Join Requested");
+
+			_client.OnReady += (s, args) => HandleReady(args);
+			_client.OnPresenceUpdate += (s, args) => HandlePresenceUpdate(args);
+			_client.OnSubscribe += (s, args) =>
+				HandleSubscriptionChange("[DRP] New Subscription. Updating local store.");
+			_client.OnUnsubscribe += (s, args) =>
+				HandleSubscriptionChange("[DRP] Removed Subscription. Updating local store.");
+		}
+
+		private void RegisterUnityEvents()
+		{
+			_client.OnReady += (s, args) => OnReady?.Invoke(new ReadyEvent(args));
+			_client.OnClose += (s, args) => OnClose?.Invoke(args);
+			_client.OnError += (s, args) => OnError?.Invoke(args);
+
+			_client.OnPresenceUpdate += (s, args) => OnPresence?.Invoke(new PresenceEvent(args));
+			_client.OnSubscribe += (s, args) => OnSubscribe?.Invoke(args);
+			_client.OnUnsubscribe += (s, args) => OnUnsubscribe?.Invoke(args);
+
+			_client.OnJoin += (s, args) => OnJoin?.Invoke(args);
+			_client.OnSpectate += (s, args) => OnSpectate?.Invoke(args);
+			_client.OnJoinRequested += (s, args) => OnJoinRequest?.Invoke(new JoinRequestEvent(args));
+
+			_client.OnConnectionEstablished += (s, args) => OnConnectionEstablished?.Invoke(args);
+			_client.OnConnectionFailed += (s, args) => OnConnectionFailed?.Invoke(args);
+		}
+
+		private void HandleReady(ReadyMessage args)
+		{
+			Log(LogLevel.Info, "[DRP] Connection established and received READY from Discord IPC.");
+
+			//From the second READY, Discord restarted and forgot our presence.
+			if (++_readyCount > 1)
+			{
+				Log(LogLevel.Info, "[DRP] Reconnected to Discord. Sending our Rich Presence again.");
+				Control.PresenceSynchronizer.ResendCurrentPresence(_client);
+			}
+
+			//Set the user and cache their avatars
+			_currentUser = args.User;
+			_currentUser.GetAvatar(DiscordAvatarSize.x128);
+		}
+
+		private void HandlePresenceUpdate(PresenceMessage args)
+		{
+			Log(LogLevel.Info, "[DRP] Our Rich Presence has been updated. Applied changes to local store.");
+			_currentPresence = (Presence)args.Presence;
+		}
+
+		private void HandleSubscriptionChange(string message)
+		{
+			Log(LogLevel.Info, message);
+			_currentSubscription = client.Subscription.ToUnity();
+		}
+#endif
 
 		/// <summary>
 		/// If not already disposed, it will dispose and deinitialize the discord client.
@@ -320,10 +359,10 @@ namespace Lachee.Discord
 			//We dispose outside the scripting symbols as we always want to be able to dispose (just in case).
 			if (_client != null)
 			{
-				Debug.Log("[DRP] Disposing Discord IPC Client...");
+				Log(LogLevel.Info, "[DRP] Disposing Discord IPC Client...");
 				_client.Dispose();
 				_client = null;
-				Debug.Log("[DRP] Finished Disconnecting");
+				Log(LogLevel.Info, "[DRP] Finished Disconnecting");
 			}
 		}
 
@@ -336,19 +375,14 @@ namespace Lachee.Discord
 		{
 			if (client == null)
 			{
-				Debug.LogError("[DRP] Attempted to send a presence update but no client exists!");
+				Log(LogLevel.Error, "[DRP] Attempted to send a presence update but no client exists!");
 				return;
 			}
 
-			if (!client.IsInitialized)
-			{
-				//Debug.LogWarning("[DRP] Attempted to send a presence update to a client that is not initialized! The messages will be enqueued instead!");
-			}
-
 			//Just do some validation
-			if (!presence.secrets.IsEmpty() && _currentSubscription == Event.None)
+			if (presence != null && !presence.secrets.IsEmpty() && _currentSubscription == Event.None)
 			{
-				Debug.LogWarning("[DRP] Sending a secret, however we are not actually subscribed to any events. This will cause the messages to be ignored!");
+				Log(LogLevel.Warning, "[DRP] Sending a secret, however we are not actually subscribed to any events. This will cause the messages to be ignored!");
 			}
 
 			//Set the presence
@@ -374,7 +408,7 @@ namespace Lachee.Discord
 		{
 			if (client == null)
 			{
-				Debug.LogError("[DRP] Attempted to send a presence update but no client exists!");
+				Log(LogLevel.Error, "[DRP] Attempted to send a presence update but no client exists!");
 				return;
 			}
 
@@ -469,18 +503,34 @@ namespace Lachee.Discord
 		{
 			if (client == null)
 			{
-				Debug.LogError("[DRP] Attempted to send a presence update but no client exists!");
+				Log(LogLevel.Error, "[DRP] Attempted to send a presence update but no client exists!");
 				return;
 			}
 
 			if (!client.IsInitialized)
 			{
-				Debug.LogError("[DRP] Attempted to send a presence update to a client that is not initialized!");
+				Log(LogLevel.Error, "[DRP] Attempted to send a presence update to a client that is not initialized!");
 				return;
 			}
 
 
 			client.Respond(request, acceptRequest);
+		}
+
+		/// <summary>
+		/// Logs a message of the manager, if <see cref="logLevel"/> allows it.
+		/// </summary>
+		private void Log(LogLevel level, string message, UnityEngine.Object context = null)
+		{
+			if (logLevel > level) return;
+
+			UnityEngine.Object target = context != null ? context : this;
+			switch (level)
+			{
+				case LogLevel.Error: Debug.LogError(message, target); break;
+				case LogLevel.Warning: Debug.LogWarning(message, target); break;
+				default: Debug.Log(message, target); break;
+			}
 		}
 	}
 }

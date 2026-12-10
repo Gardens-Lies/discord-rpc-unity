@@ -180,7 +180,6 @@ namespace Lachee.Discord
                     //Generate the path name
                     string filename = string.Format(format + ".{3}", ID, avatarHash, size.ToString(), User.AvatarFormat.ToString().ToLowerInvariant());
                     path = Path.Combine(CacheDirectory, filename);
-                    Debug.Log("<color=#FA0B0F>Cache:</color> " + path);
                 }
 
                 //The holder texture is null, so we should create new one
@@ -201,7 +200,7 @@ namespace Lachee.Discord
                         //Download the texture
                         yield return req.SendWebRequest();
 
-#if UNITY_2020_1_OR_NEWER
+#if UNITY_2020_2_OR_NEWER
                     if (req.result == UnityWebRequest.Result.ConnectionError || req.result == UnityWebRequest.Result.ProtocolError)
 #else
                         if (req.isNetworkError || req.isHttpError)
@@ -326,7 +325,7 @@ namespace Lachee.Discord
                 {
                     //Download the texture
                     yield return req.SendWebRequest();
-#if UNITY_2020_1_OR_NEWER
+#if UNITY_2020_2_OR_NEWER
                 if (req.result == UnityWebRequest.Result.ConnectionError || req.result == UnityWebRequest.Result.ProtocolError)
 #else
                     if (req.isNetworkError || req.isHttpError)
