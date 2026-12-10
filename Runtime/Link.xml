@@ -1,3 +1,5 @@
+<!-- Only read when this package sits under Assets: Unity ignores the link.xml files of packages.
+     Editor/DiscordRpcLinkerProcessor.cs hands the same rule to the linker in every case. -->
 <linker>
     <assembly fullname="DiscordRPC" preserve="all" />
 </linker>

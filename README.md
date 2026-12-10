@@ -21,7 +21,7 @@
 > **Garden's Lies fork** of [Lachee/discord-rpc-unity](https://github.com/Lachee/discord-rpc-unity), same API as 1.1.1.
 > It fixes the log spam while Discord is closed ([#17](https://github.com/Lachee/discord-rpc-unity/issues/17)),
 > the `HideFlags.DontSave` build error ([#13](https://github.com/Lachee/discord-rpc-unity/issues/13)),
-> and ships DiscordRPC 1.6.2. See the [CHANGELOG](CHANGELOG.md).
+> keeps DiscordRPC whole in stripped builds, and ships DiscordRPC 1.6.2. See the [CHANGELOG](CHANGELOG.md).
 > Install it with the git URL `https://github.com/Gardens-Lies/discord-rpc-unity.git`.
 
 # Usage
@@ -69,6 +69,12 @@ or to the Unity log (Player.log) when `logFile` is empty.
 
 While Discord is closed, the client retries with an increasing delay (up to a minute). The failure is logged once,
 then only counted ("repeated 10 more times", 100, 1000...).
+
+# Code stripping
+
+DiscordRPC reads and writes its JSON through reflection, so the linker must keep it whole. From Unity 2019.3,
+the package hands its own link.xml to the linker (`Editor/DiscordRpcLinkerProcessor.cs`): nothing to do.
+On older versions, copy `Runtime/Link.xml` under `Assets`: Unity ignores the link.xml files of packages.
 
 # Licensing
 

@@ -2,6 +2,7 @@
     "name": "com.lachee.discordrpc.tests",
     "references": [
         "com.lachee.discordrpc.runtime",
+        "com.lachee.discordrpc.editor",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

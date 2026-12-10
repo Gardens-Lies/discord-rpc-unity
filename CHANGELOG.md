@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.1] - 2026-12-10
+
+### Fixed
+- No rich presence in builds with managed code stripping (seen with Unity 6.7, stripping level
+  High): the linker removed the DiscordRPC members that Newtonsoft.Json only reaches through
+  reflection, so the handshake was sent as `{}` and Discord's replies could not be read.
+  `Runtime/Link.xml` could not prevent it, because Unity ignores the link.xml files of packages.
+  The new `DiscordRpcLinkerProcessor` (`IUnityLinkerProcessor`, Unity 2019.3+) hands the linker
+  a link.xml that keeps the whole DiscordRPC assembly.
+
 ## [1.2.0] - 2026-12-10 - Garden's Lies fork
 
 Same public API as 1.1.1: existing scenes, prefabs and scripts keep working.
